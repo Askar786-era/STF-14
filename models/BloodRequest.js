@@ -1,9 +1,10 @@
 const mongoose = require('mongoose');
-const { encrypt, decrypt } = require('../utils/crypto');
+const { encrypt, decrypt, deterministicHash } = require('../utils/crypto');
 
 const bloodRequestSchema = new mongoose.Schema({
     patientName: { type: String, required: true },
     phone: { type: String, default: "" },
+    phoneHash: { type: String, default: "", index: true },
     socketId: { type: String, default: "" },
     bloodGroup: { type: String, required: true, index: true },
     city: { type: String, required: true, index: true },
@@ -21,6 +22,7 @@ bloodRequestSchema.pre('save', async function() {
         this.patientName = encrypt(this.patientName);
     }
     if (this.isModified('phone') && this.phone) {
+        this.phoneHash = deterministicHash(this.phone);
         this.phone = encrypt(this.phone);
     }
     if (this.isModified('hospital') && this.hospital) {

@@ -45,6 +45,8 @@ async function sendSMS(to, body) {
         cleanPhone = cleanPhone.slice(-10);
     }
 
+    const errors = [];
+
     // 1. MSG91 (India - Very Cheap ~₹0.20/SMS)
     if (MSG91_AUTH_KEY && MSG91_TEMPLATE_ID) {
         try {
@@ -67,11 +69,11 @@ async function sendSMS(to, body) {
                 return { success: true, provider: 'MSG91' };
             } else {
                 console.error(`❌ MSG91 Error:`, data.message);
-                return { success: false, error: data.message, provider: 'MSG91' };
+                errors.push(`MSG91: ${data.message}`);
             }
         } catch (err) {
             console.error(`❌ Error in MSG91 send:`, err.message);
-            return { success: false, error: err.message, provider: 'MSG91' };
+            errors.push(`MSG91 Exception: ${err.message}`);
         }
     }
 
@@ -97,11 +99,11 @@ async function sendSMS(to, body) {
                 return { success: true, provider: 'Fast2SMS' };
             } else {
                 console.error(`❌ Fast2SMS Error:`, data.message || data);
-                return { success: false, error: data.message || data, provider: 'Fast2SMS' };
+                errors.push(`Fast2SMS: ${JSON.stringify(data.message || data)}`);
             }
         } catch (err) {
             console.error(`❌ Error in Fast2SMS send:`, err.message);
-            return { success: false, error: err.message, provider: 'Fast2SMS' };
+            errors.push(`Fast2SMS Exception: ${err.message}`);
         }
     }
 
@@ -139,12 +141,17 @@ async function sendSMS(to, body) {
                 return { success: true, provider: 'Twilio', sid: data.sid };
             } else {
                 console.error(`❌ Twilio Error:`, data.message);
-                return { success: false, error: data.message, provider: 'Twilio' };
+                errors.push(`Twilio: ${data.message}`);
             }
         } catch (err) {
             console.error(`❌ Error in Twilio send:`, err.message);
-            return { success: false, error: err.message, provider: 'Twilio' };
+            errors.push(`Twilio Exception: ${err.message}`);
         }
+    }
+
+    // If we tried any of the gateways but all failed, return failure
+    if (MSG91_AUTH_KEY || FAST2SMS_API_KEY || TWILIO_ACCOUNT_SID) {
+        return { success: false, error: `All attempted gateways failed: ${errors.join('; ')}` };
     }
 
     // 4. Fallback to Simulation (if no credentials are set)
@@ -560,6 +567,38 @@ app.post('/api/messages/broadcast', async (req, res) => {
 
     console.log(`📢 [BROADCAST COMPLETE] Sent ${sentCount}/${donors.length} SMS for blood group ${bloodGroup} in ${city || state || 'district'}`);
     res.json({ success: true, sent: sentCount, total: donors.length, failures: failedPhones });
+});
+
+// Fetch all blood requests for a specific receiver's phone number
+app.get('/api/blood-requests/my-requests', async (req, res) => {
+    try {
+        const { phone } = req.query;
+        if (!phone) {
+            return res.status(400).json({ success: false, error: 'Phone number is required.' });
+        }
+        
+        const hash = deterministicHash(phone);
+        const requests = await BloodRequest.find({ phoneHash: hash }).sort({ createdAt: -1 });
+        
+        const decryptedRequests = requests.map(r => r.decryptFields());
+        res.json({ success: true, requests: decryptedRequests });
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+// Remove a blood request
+app.delete('/api/blood-requests/:id', async (req, res) => {
+    try {
+        const { id } = req.params;
+        const request = await BloodRequest.findByIdAndDelete(id);
+        if (!request) {
+            return res.status(404).json({ success: false, error: 'Blood request not found.' });
+        }
+        res.json({ success: true, message: 'Blood request removed successfully.' });
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
 });
 
 
